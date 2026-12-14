@@ -31,6 +31,16 @@ const UNIHABITAT_CLABE = '646180110400000018';
 app.use(cors({ origin: true, credentials: true }));
 app.use(express.json());
 
+// Garantiza inicialización de BD (PostgreSQL o PGlite) en entornos serverless como Vercel
+app.use('/api', async (_req, res, next) => {
+  try {
+    await initDatabase();
+    next();
+  } catch (err) {
+    res.status(500).json({ error: `Error inicializando base de datos: ${err.message}` });
+  }
+});
+
 function detectCardBrand(digits) {
   if (/^4/.test(digits)) return 'Visa';
   if (/^(5[1-5]|2[2-7])/.test(digits)) return 'Mastercard';
@@ -722,7 +732,7 @@ app.post('/api/auth/login', async (req, res) => {
     if (method === 'email_otp') {
       const otp = generateOtpCode();
       codeHash = hashOtpCode(otp, challengeToken);
-      if (process.env.NODE_ENV !== 'production') {
+      if (!process.env.SMTP_HOST && process.env.DISABLE_OTP_PREVIEW !== 'true') {
         devOtpPreview = otp;
       }
       console.log(`[2FA OTP] Código de verificación para ${account.email}: ${otp}`);
@@ -857,7 +867,9 @@ app.post('/api/auth/login/resend-2fa', async (req, res) => {
     res.json({
       ok: true,
       expiresInSeconds: Math.floor(OTP_TTL_MS / 1000),
-      ...(process.env.NODE_ENV !== 'production' ? { devOtpPreview: otp } : {}),
+      ...(!process.env.SMTP_HOST && process.env.DISABLE_OTP_PREVIEW !== 'true'
+        ? { devOtpPreview: otp }
+        : {}),
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -2195,14 +2207,18 @@ app.patch('/api/inquiries/:id/reply', requireLandlord, async (req, res) => {
   }
 });
 
-initDatabase()
-  .then(async () => {
-    const info = await getDbInfo();
-    app.listen(PORT, () => {
-      console.log(`API BuscandoHogar escuchando en http://localhost:${PORT} (${info.engine})`);
+if (!process.env.VERCEL && process.env.DISABLE_LISTEN !== '1') {
+  initDatabase()
+    .then(async () => {
+      const info = await getDbInfo();
+      app.listen(PORT, () => {
+        console.log(`API BuscandoHogar escuchando en http://localhost:${PORT} (${info.engine})`);
+      });
+    })
+    .catch((err) => {
+      console.error('Error al iniciar API:', err);
+      process.exit(1);
     });
-  })
-  .catch((err) => {
-    console.error('Error al iniciar API:', err);
-    process.exit(1);
-  });
+}
+
+export default app;

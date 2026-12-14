@@ -82,8 +82,13 @@ export default function PropertyCard({ property }) {
           >
             {property.title}
           </h3>
-          <p className="text-xs text-slate-500 flex items-center gap-1 mb-3">
+          <p className="text-xs text-slate-500 flex items-center justify-between gap-2 mb-3">
             <span className="truncate">{property.distance}</span>
+            {(property.landlordVerified || property.landlordLegalTermsAccepted) && (
+              <span className="shrink-0 text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                ✓ Respaldo legal
+              </span>
+            )}
           </p>
           <div className="flex flex-wrap gap-1.5 mb-4">
             {property.amenities.slice(0, 3).map((a) => (

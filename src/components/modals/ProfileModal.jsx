@@ -546,6 +546,52 @@ export default function ProfileModal() {
                     : `${bookings.length} en carrito · ${favorites.length} favoritos · ${inquiries.length} consultas`}
                 </span>
               </div>
+
+              {isLandlord && user.landlordProfile && (
+                <div className="p-4 bg-indigo-50/70 border border-indigo-200 rounded-2xl space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-extrabold text-indigo-950">
+                      ⚖️ Expediente Legal de Arrendador
+                    </span>
+                    <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                      {user.landlordProfile.verificationStatus === 'verified'
+                        ? 'Verificado'
+                        : 'Pendiente'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-700">
+                    <div>
+                      <span className="text-slate-500 block">Identificación ({user.landlordProfile.idDocType})</span>
+                      <span className="font-mono font-bold">
+                        {user.landlordProfile.idDocMasked || 'Validada'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">CURP / RFC</span>
+                      <span className="font-mono font-bold">
+                        {user.landlordProfile.curpMasked || user.landlordProfile.rfcMasked || 'Registrado'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Respaldo de propiedad</span>
+                      <span className="font-bold capitalize">
+                        {String(user.landlordProfile.ownershipProofType || 'escrituras').replace(
+                          '_',
+                          ' '
+                        )}{' '}
+                        ({user.landlordProfile.ownershipDocRef || 'OK'})
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Experiencia y zona</span>
+                      <span className="font-bold">
+                        {user.landlordProfile.yearsHosting || 1} año(s) ·{' '}
+                        {user.landlordProfile.addressReference || user.landlordProfile.zone || 'CDMX'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}

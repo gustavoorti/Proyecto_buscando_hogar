@@ -8,30 +8,55 @@ import { hashPassword } from './auth.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
-const SCHEMA_PATH = path.join(ROOT_DIR, 'supabase', 'migrations', '001_schema.sql');
-const SEED_PATH = path.join(ROOT_DIR, 'supabase', 'seed.sql');
+
+async function resolveAssetPath(...segments) {
+  const candidates = [
+    path.join(ROOT_DIR, ...segments),
+    path.join(process.cwd(), ...segments),
+  ];
+  for (const candidate of candidates) {
+    try {
+      await fs.access(candidate);
+      return candidate;
+    } catch {
+      // try next candidate
+    }
+  }
+  return candidates[0];
+}
+
 async function resolvePgDataDir() {
   if (process.env.PGLITE_DATA_DIR?.trim()) {
     const custom = process.env.PGLITE_DATA_DIR.trim();
     await fs.mkdir(custom, { recursive: true });
     return custom;
   }
-  const preferred = path.join(os.homedir(), '.buscandohogar', 'pgdata');
-  try {
-    await fs.mkdir(preferred, { recursive: true });
-    return preferred;
-  } catch {
-    const fallback = path.join(ROOT_DIR, 'database', 'pgdata');
-    await fs.mkdir(fallback, { recursive: true });
-    return fallback;
+
+  const candidates = process.env.VERCEL
+    ? [path.join(os.tmpdir(), 'buscandohogar', 'pgdata')]
+    : [
+        path.join(os.homedir(), '.buscandohogar', 'pgdata'),
+        path.join(ROOT_DIR, 'database', 'pgdata'),
+        path.join(os.tmpdir(), 'buscandohogar', 'pgdata'),
+      ];
+
+  for (const dir of candidates) {
+    try {
+      await fs.mkdir(dir, { recursive: true });
+      return dir;
+    } catch {
+      // try next writable directory
+    }
   }
+  throw new Error('No se encontró un directorio con permisos de escritura para PGlite');
 }
 
 let adapter = null;
 let initPromise = null;
 
 async function ensureSeeded(execFn, queryFn) {
-  const schemaSql = await fs.readFile(SCHEMA_PATH, 'utf8');
+  const schemaPath = await resolveAssetPath('supabase', 'migrations', '001_schema.sql');
+  const schemaSql = await fs.readFile(schemaPath, 'utf8');
   await execFn(schemaSql);
 
   // Migración idempotente para bases PGlite ya inicializadas
@@ -47,7 +72,8 @@ async function ensureSeeded(execFn, queryFn) {
 
   const { rows } = await queryFn('SELECT COUNT(*)::int AS total FROM campuses');
   if (rows[0]?.total === 0) {
-    const seedSql = await fs.readFile(SEED_PATH, 'utf8');
+    const seedPath = await resolveAssetPath('supabase', 'seed.sql');
+    const seedSql = await fs.readFile(seedPath, 'utf8');
     await execFn(seedSql);
   } else {
     const pmCount = await queryFn('SELECT COUNT(*)::int AS total FROM payment_methods');
@@ -167,16 +193,18 @@ async function createAdapter() {
   const pglite = new PGlite(dataDir);
   await pglite.waitReady;
 
-  const closeGracefully = async () => {
-    try {
-      await pglite.close();
-    } catch {
-      // ignore close errors on exit
-    }
-    process.exit(0);
-  };
-  process.once('SIGINT', closeGracefully);
-  process.once('SIGTERM', closeGracefully);
+  if (!process.env.VERCEL) {
+    const closeGracefully = async () => {
+      try {
+        await pglite.close();
+      } catch {
+        // ignore close errors on exit
+      }
+      process.exit(0);
+    };
+    process.once('SIGINT', closeGracefully);
+    process.once('SIGTERM', closeGracefully);
+  }
 
   await ensureSeeded(
     (sql) => pglite.exec(sql),

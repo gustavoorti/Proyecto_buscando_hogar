@@ -208,20 +208,22 @@ export function extractSessionToken(req) {
 
 export function setSessionCookie(res, token) {
   const maxAgeSeconds = Math.floor(SESSION_TTL_MS / 1000);
+  const isSecure = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
   res.cookie(SESSION_COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
+    secure: isSecure,
     maxAge: maxAgeSeconds * 1000,
     path: '/',
   });
 }
 
 export function clearSessionCookie(res) {
+  const isSecure = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
   res.clearCookie(SESSION_COOKIE_NAME, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
+    secure: isSecure,
     path: '/',
   });
 }

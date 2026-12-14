@@ -125,19 +125,66 @@ export default function PropertyModal() {
               <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">{p.description}</p>
             </div>
 
-            <div className="bg-teal-50 border border-teal-200 rounded-2xl p-4 flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-teal-600 text-white flex items-center justify-center font-bold text-lg">
-                ✓
+            <div className="bg-teal-50/90 border border-teal-200 rounded-2xl p-4 space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-teal-600 text-white flex items-center justify-center font-bold text-lg shrink-0">
+                    ✓
+                  </div>
+                  <div className="text-xs">
+                    <h5 className="font-extrabold text-teal-950 text-sm">
+                      {p.landlordDisplayName || p.landlordName || 'Arrendador Verificado'}
+                    </h5>
+                    <p className="text-teal-800 font-semibold">
+                      {p.landlordType === 'residencia'
+                        ? 'Residencia Estudiantil'
+                        : p.landlordType === 'inmobiliaria'
+                          ? 'Inmobiliaria Verificada'
+                          : 'Propietario Particular'}
+                      {p.landlordYearsHosting ? ` · ${p.landlordYearsHosting} año(s) rentando` : ''}
+                      {p.landlordZone ? ` · ${p.landlordZone}` : ''}
+                    </p>
+                  </div>
+                </div>
+                <span className="text-[10px] font-black uppercase bg-emerald-100 text-emerald-800 border border-emerald-200 px-2.5 py-1 rounded-full shrink-0">
+                  {p.landlordVerificationStatus === 'verified' || p.landlordVerified
+                    ? 'Identidad Validada'
+                    : 'En Revisión'}
+                </span>
               </div>
-              <div className="text-xs">
-                <h5 className="font-bold text-teal-900">
-                  {p.landlordName
-                    ? `Anfitrión: ${p.landlordName}`
-                    : 'Arrendador Verificado por UniHabitat'}
-                </h5>
-                <p className="text-teal-700">
-                  Identificación oficial y escrituras revisadas antes de su publicación.
+
+              {p.landlordBio && (
+                <p className="text-xs text-teal-900/90 bg-white/70 rounded-xl px-3 py-2 border border-teal-100">
+                  {p.landlordBio}
                 </p>
+              )}
+
+              <div className="flex flex-wrap gap-1.5 text-[10px] font-bold">
+                {(p.landlordIneVerified || p.landlordVerified) && (
+                  <span className="bg-white text-teal-800 border border-teal-200 px-2.5 py-1 rounded-lg">
+                    🪪 {p.landlordIdDocType || 'INE'} Verificada
+                  </span>
+                )}
+                {(p.landlordHasCurp || p.landlordHasRfc) && (
+                  <span className="bg-white text-teal-800 border border-teal-200 px-2.5 py-1 rounded-lg">
+                    📄 {p.landlordHasCurp && p.landlordHasRfc ? 'CURP y RFC' : p.landlordHasCurp ? 'CURP' : 'RFC'} Registrado
+                  </span>
+                )}
+                <span className="bg-white text-teal-800 border border-teal-200 px-2.5 py-1 rounded-lg">
+                  🏠 Respaldo:{' '}
+                  {p.landlordOwnershipProofType === 'predial'
+                    ? 'Predial vigente'
+                    : p.landlordOwnershipProofType === 'autorizacion_subarriendo'
+                      ? 'Subarriendo autorizado'
+                      : p.landlordOwnershipProofType === 'acta_constitutiva'
+                        ? 'Acta constitutiva'
+                        : 'Escrituras revisadas'}
+                </span>
+                {p.landlordLegalTermsAccepted && (
+                  <span className="bg-white text-teal-800 border border-teal-200 px-2.5 py-1 rounded-lg">
+                    ⚖️ Declaración legal firmada
+                  </span>
+                )}
               </div>
             </div>
 
