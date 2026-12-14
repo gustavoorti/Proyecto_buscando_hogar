@@ -8,19 +8,6 @@ import { loadJson, saveJson } from '../lib/storage.js';
 
 const AppContext = createContext(null);
 
-const DEFAULT_USER = {
-  id: 1,
-  fullName: 'Usuario prueba',
-  initials: 'GO',
-  email: 'ga.ortizt233@prueba.com',
-  role: 'student',
-  faculty: 'Facultad de informática',
-  campusCode: 'UNAM CU',
-  campusName: 'UNAM - Ciudad Universitaria (CU)',
-  isVerifiedStudent: true,
-  depositProtectionActive: true,
-};
-
 function filterProperties(list, { category, query, maxBudget, preference }) {
   return list.filter((p) => {
     const amenities = Array.isArray(p.amenities) ? p.amenities : [];
@@ -48,11 +35,14 @@ function filterProperties(list, { category, query, maxBudget, preference }) {
 
 export function AppProvider({ children }) {
   const [properties, setProperties] = useState(SEED_PROPERTIES);
+  const [myProperties, setMyProperties] = useState([]);
+  const [inquiries, setInquiries] = useState([]);
+  const [landlordBookings, setLandlordBookings] = useState([]);
   const [campuses, setCampuses] = useState(SEED_CAMPUSES);
   const [categories, setCategories] = useState(SEED_CATEGORIES);
   const [tips, setTips] = useState(() => Object.values(SEED_TIPS));
   const [testimonials, setTestimonials] = useState([]);
-  const [user, setUser] = useState(DEFAULT_USER);
+  const [user, setUser] = useState(null);
   const [favorites, setFavorites] = useState(() => loadJson('bh_favorites', []));
   const [bookings, setBookings] = useState(() => loadJson('bh_bookings', []));
   const [bookingHistory, setBookingHistory] = useState([]);
@@ -71,14 +61,49 @@ export function AppProvider({ children }) {
   const [preference, setPreference] = useState('all');
   const [announcementVisible, setAnnouncementVisible] = useState(true);
   const [activeModal, setActiveModal] = useState(null);
+  const [authMode, setAuthMode] = useState('login');
+  const [authDefaultRole, setAuthDefaultRole] = useState('student');
+  const [authReason, setAuthReason] = useState('');
   const [profileTab, setProfileTab] = useState('resumen');
   const [activeDrawer, setActiveDrawer] = useState(null);
   const [selectedPropertyId, setSelectedPropertyId] = useState(null);
+  const [editingProperty, setEditingProperty] = useState(null);
   const [selectedTipKey, setSelectedTipKey] = useState(null);
   const [toasts, setToasts] = useState([]);
 
   useEffect(() => saveJson('bh_favorites', favorites), [favorites]);
   useEffect(() => saveJson('bh_bookings', bookings), [bookings]);
+
+  const applyBootstrapData = useCallback((data) => {
+    if (Array.isArray(data.properties) && data.properties.length) setProperties(data.properties);
+    if (Array.isArray(data.myProperties)) setMyProperties(data.myProperties);
+    if (Array.isArray(data.inquiries)) setInquiries(data.inquiries);
+    if (Array.isArray(data.landlordBookings)) setLandlordBookings(data.landlordBookings);
+    if (Array.isArray(data.campuses) && data.campuses.length) setCampuses(data.campuses);
+    if (Array.isArray(data.categories) && data.categories.length) setCategories(data.categories);
+    if (Array.isArray(data.tips) && data.tips.length) setTips(data.tips);
+    if (Array.isArray(data.testimonials)) setTestimonials(data.testimonials);
+    setUser(data.user || null);
+    if (data.user) {
+      if (Array.isArray(data.favorites)) setFavorites(data.favorites);
+      if (Array.isArray(data.bookings)) setBookings(data.bookings);
+      if (Array.isArray(data.bookingHistory)) setBookingHistory(data.bookingHistory);
+      if (Array.isArray(data.paymentMethods)) setPaymentMethods(data.paymentMethods);
+    } else {
+      setInquiries([]);
+      setLandlordBookings([]);
+      setBookingHistory([]);
+      setPaymentMethods([]);
+    }
+    if (data.speiDestination) setSpeiDestination(data.speiDestination);
+    setDbConnected(true);
+  }, []);
+
+  const refreshBootstrap = useCallback(async () => {
+    const data = await api.bootstrap();
+    applyBootstrapData(data);
+    return data;
+  }, [applyBootstrapData]);
 
   useEffect(() => {
     let active = true;
@@ -86,18 +111,7 @@ export function AppProvider({ children }) {
       .bootstrap()
       .then((data) => {
         if (!active) return;
-        if (Array.isArray(data.properties) && data.properties.length) setProperties(data.properties);
-        if (Array.isArray(data.campuses) && data.campuses.length) setCampuses(data.campuses);
-        if (Array.isArray(data.categories) && data.categories.length) setCategories(data.categories);
-        if (Array.isArray(data.tips) && data.tips.length) setTips(data.tips);
-        if (Array.isArray(data.testimonials)) setTestimonials(data.testimonials);
-        if (data.user) setUser(data.user);
-        if (Array.isArray(data.favorites)) setFavorites(data.favorites);
-        if (Array.isArray(data.bookings)) setBookings(data.bookings);
-        if (Array.isArray(data.bookingHistory)) setBookingHistory(data.bookingHistory);
-        if (Array.isArray(data.paymentMethods)) setPaymentMethods(data.paymentMethods);
-        if (data.speiDestination) setSpeiDestination(data.speiDestination);
-        setDbConnected(true);
+        applyBootstrapData(data);
       })
       .catch(() => {
         if (active) setDbConnected(false);
@@ -105,7 +119,7 @@ export function AppProvider({ children }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [applyBootstrapData]);
 
   useEffect(() => {
     const open = Boolean(activeModal || activeDrawer);
@@ -120,21 +134,181 @@ export function AppProvider({ children }) {
     }, 3500);
   }, []);
 
-  const openModal = useCallback((id) => {
-    if (id === 'profile') setProfileTab('resumen');
-    setActiveModal(id);
+  const openAuthModal = useCallback((mode = 'login', reason = '', defaultRole = 'student') => {
+    setAuthMode(mode);
+    setAuthDefaultRole(defaultRole === 'landlord' ? 'landlord' : 'student');
+    setAuthReason(reason);
+    setActiveModal('auth');
   }, []);
-  const openProfileTab = useCallback((tab = 'pagos') => {
-    setProfileTab(tab);
-    setActiveModal('profile');
-  }, []);
+
+  const openModal = useCallback(
+    (id) => {
+      if (id === 'profile') {
+        if (dbConnected && !user) {
+          openAuthModal('login', 'Inicia sesión para ver tu perfil y seguridad.');
+          return;
+        }
+        setProfileTab('resumen');
+      }
+      if (id === 'publish') {
+        if (dbConnected && !user) {
+          openAuthModal(
+            'register',
+            'Crea o inicia sesión con una cuenta de Arrendador para publicar espacios.',
+            'landlord'
+          );
+          return;
+        }
+        if (dbConnected && user && user.role !== 'landlord' && user.role !== 'admin') {
+          showToast(
+            'Tu cuenta es de Buscador. Usa una cuenta de Arrendador para publicar espacios.',
+            'info'
+          );
+          return;
+        }
+        setEditingProperty(null);
+      }
+      setActiveModal(id);
+    },
+    [dbConnected, openAuthModal, showToast, user]
+  );
+
+  const openEditPropertyModal = useCallback(
+    (property) => {
+      if (dbConnected && !user) {
+        openAuthModal('login', 'Inicia sesión para editar tu publicación.', 'landlord');
+        return;
+      }
+      if (dbConnected && user && user.role !== 'landlord' && user.role !== 'admin') {
+        showToast('Solo las cuentas de Arrendador pueden gestionar espacios.', 'info');
+        return;
+      }
+      setEditingProperty(property);
+      setActiveModal('publish');
+    },
+    [dbConnected, openAuthModal, showToast, user]
+  );
+
+  const openProfileTab = useCallback(
+    (tab = 'pagos') => {
+      if (dbConnected && !user) {
+        openAuthModal('login', 'Inicia sesión para administrar tu cuenta.');
+        return;
+      }
+      setProfileTab(tab);
+      setActiveModal('profile');
+    },
+    [dbConnected, openAuthModal, user]
+  );
+
   const closeModal = useCallback(() => {
     setActiveModal(null);
     setSelectedPropertyId(null);
     setSelectedTipKey(null);
+    setEditingProperty(null);
+    setAuthReason('');
   }, []);
+
   const openDrawer = useCallback((id) => setActiveDrawer(id), []);
   const closeDrawer = useCallback(() => setActiveDrawer(null), []);
+
+  // --- Autenticación y 2FA ---
+
+  const loginWithPassword = useCallback(
+    async (email, password) => {
+      const res = await api.login({ email, password });
+      if (res.requiresTwoFactor) {
+        return res;
+      }
+      await refreshBootstrap();
+      closeModal();
+      showToast(`¡Bienvenido de nuevo, ${res.user.fullName}!`, 'success');
+      return res;
+    },
+    [closeModal, refreshBootstrap, showToast]
+  );
+
+  const verifyTwoFactorLogin = useCallback(
+    async (challengeToken, code) => {
+      const res = await api.verifyTwoFactor({ challengeToken, code });
+      await refreshBootstrap();
+      closeModal();
+      showToast(`Verificación 2FA completada. Hola, ${res.user.fullName}.`, 'success');
+      return res;
+    },
+    [closeModal, refreshBootstrap, showToast]
+  );
+
+  const resendTwoFactorCode = useCallback(async (challengeToken) => {
+    return api.resendTwoFactor(challengeToken);
+  }, []);
+
+  const registerAccount = useCallback(
+    async (payload) => {
+      const res = await api.register(payload);
+      await refreshBootstrap();
+      closeModal();
+      showToast(`Cuenta creada con éxito. ¡Bienvenido, ${res.user.fullName}!`, 'success');
+      return res;
+    },
+    [closeModal, refreshBootstrap, showToast]
+  );
+
+  const logout = useCallback(async () => {
+    if (dbConnected) {
+      try {
+        await api.logout();
+      } catch {
+        // ignore network errors on logout
+      }
+    }
+    setUser(null);
+    setMyProperties([]);
+    setInquiries([]);
+    setLandlordBookings([]);
+    setBookingHistory([]);
+    setPaymentMethods([]);
+    setBookings([]);
+    setFavorites([]);
+    closeModal();
+    closeDrawer();
+    showToast('Sesión cerrada de forma segura.', 'info');
+  }, [closeDrawer, closeModal, dbConnected, showToast]);
+
+  const setupTotp = useCallback(() => api.setupTotp(), []);
+
+  const enableTwoFactor = useCallback(
+    async (payload) => {
+      const res = await api.enableTwoFactor(payload);
+      setUser(res.user);
+      showToast(
+        payload.method === 'totp'
+          ? 'App autenticadora (2FA) activada en tu cuenta.'
+          : 'Verificación en dos pasos por código activada.',
+        'success'
+      );
+      return res.user;
+    },
+    [showToast]
+  );
+
+  const disableTwoFactor = useCallback(
+    async (currentPassword) => {
+      const res = await api.disableTwoFactor(currentPassword);
+      setUser(res.user);
+      showToast('Verificación en dos pasos desactivada.', 'info');
+      return res.user;
+    },
+    [showToast]
+  );
+
+  const changePassword = useCallback(
+    async (payload) => {
+      await api.changePassword(payload);
+      showToast('Contraseña actualizada de forma segura.', 'success');
+    },
+    [showToast]
+  );
 
   const filteredProperties = useMemo(
     () => filterProperties(properties, { category, query, maxBudget, preference }),
@@ -151,9 +325,9 @@ export function AppProvider({ children }) {
       const prop = properties.find((p) => p.id === id);
       if (!prop) return;
 
-      if (dbConnected) {
+      if (dbConnected && user) {
         try {
-          const res = await api.toggleFavorite(id, user?.id);
+          const res = await api.toggleFavorite(id);
           setFavorites(res.favorites);
           showToast(
             res.action === 'removed'
@@ -178,7 +352,7 @@ export function AppProvider({ children }) {
         return [...prev, prop];
       });
     },
-    [dbConnected, properties, showToast, user?.id]
+    [dbConnected, properties, showToast, user]
   );
 
   const addToBookings = useCallback(
@@ -187,8 +361,12 @@ export function AppProvider({ children }) {
       if (!prop) return;
 
       if (dbConnected) {
+        if (!user) {
+          openAuthModal('login', `Inicia sesión para apartar "${prop.title}".`);
+          return;
+        }
         try {
-          const res = await api.addBookingItem(id, user?.id);
+          const res = await api.addBookingItem(id);
           setBookings(res.items);
           setBookingHistory(res.history);
           showToast(`Añadido a tu solicitud de apartado: ${prop.title}`, 'success');
@@ -207,14 +385,14 @@ export function AppProvider({ children }) {
       });
       setActiveDrawer('booking');
     },
-    [dbConnected, properties, showToast, user?.id]
+    [dbConnected, openAuthModal, properties, showToast, user]
   );
 
   const removeFromBookings = useCallback(
     async (id) => {
-      if (dbConnected) {
+      if (dbConnected && user) {
         try {
-          const res = await api.removeBookingItem(id, user?.id);
+          const res = await api.removeBookingItem(id);
           setBookings(res.items);
           setBookingHistory(res.history);
           showToast('Alojamiento eliminado de tu apartado', 'info');
@@ -227,7 +405,7 @@ export function AppProvider({ children }) {
       setBookings((prev) => prev.filter((b) => b.id !== id));
       showToast('Alojamiento eliminado de tu apartado', 'info');
     },
-    [dbConnected, showToast, user?.id]
+    [dbConnected, showToast, user]
   );
 
   const confirmCheckout = useCallback(
@@ -238,7 +416,11 @@ export function AppProvider({ children }) {
           : checkoutPayload;
 
       if (dbConnected) {
-        const res = await api.checkoutBookings({ ...payload, userId: user?.id });
+        if (!user) {
+          openAuthModal('login', 'Inicia sesión para confirmar tu apartado.');
+          return null;
+        }
+        const res = await api.checkoutBookings(payload);
         setBookings(res.items);
         setBookingHistory(res.history);
         if (Array.isArray(res.paymentMethods)) setPaymentMethods(res.paymentMethods);
@@ -263,7 +445,7 @@ export function AppProvider({ children }) {
       showToast('¡Solicitud enviada! Comprobante generado.', 'success');
       return fallbackReceipt;
     },
-    [bookings, dbConnected, showToast, user?.id]
+    [bookings, dbConnected, openAuthModal, showToast, user]
   );
 
   const clearLastReceipt = useCallback(() => setLastReceipt(null), []);
@@ -271,7 +453,7 @@ export function AppProvider({ children }) {
   const addPaymentMethod = useCallback(
     async (payload) => {
       if (dbConnected) {
-        const res = await api.addPaymentMethod({ ...payload, userId: user?.id });
+        const res = await api.addPaymentMethod(payload);
         setPaymentMethods(res.paymentMethods);
         showToast('Método de pago guardado en tu cuenta', 'success');
         return res.paymentMethod;
@@ -314,13 +496,13 @@ export function AppProvider({ children }) {
       showToast('Método de pago guardado', 'success');
       return local;
     },
-    [dbConnected, showToast, user?.id]
+    [dbConnected, showToast]
   );
 
   const setDefaultPaymentMethod = useCallback(
     async (id) => {
       if (dbConnected) {
-        const res = await api.setDefaultPaymentMethod(id, user?.id);
+        const res = await api.setDefaultPaymentMethod(id);
         setPaymentMethods(res.paymentMethods);
         showToast('Método predeterminado actualizado', 'success');
         return;
@@ -332,13 +514,13 @@ export function AppProvider({ children }) {
       });
       showToast('Método predeterminado actualizado', 'success');
     },
-    [dbConnected, showToast, user?.id]
+    [dbConnected, showToast]
   );
 
   const deletePaymentMethod = useCallback(
     async (id) => {
       if (dbConnected) {
-        const res = await api.deletePaymentMethod(id, user?.id);
+        const res = await api.deletePaymentMethod(id);
         setPaymentMethods(res.paymentMethods);
         showToast('Método de pago eliminado', 'info');
         return;
@@ -350,14 +532,19 @@ export function AppProvider({ children }) {
       });
       showToast('Método de pago eliminado', 'info');
     },
-    [dbConnected, showToast, user?.id]
+    [dbConnected, showToast]
   );
 
   const publishProperty = useCallback(
     async (payload) => {
       if (dbConnected) {
-        const res = await api.publishProperty({ ...payload, userId: user?.id });
+        if (!user) {
+          openAuthModal('login', 'Inicia sesión para publicar un alojamiento.');
+          throw new Error('Debes iniciar sesión primero.');
+        }
+        const res = await api.publishProperty(payload);
         setProperties((prev) => [res.property, ...prev]);
+        setMyProperties((prev) => [res.property, ...prev]);
         showToast(
           '¡Tu publicación ha sido guardada en la base de datos y enviada a verificación!',
           'success'
@@ -381,25 +568,68 @@ export function AppProvider({ children }) {
         distance: payload.distance || `10 mins a ${payload.campus}`,
         gender: payload.gender || 'Mixto',
         tag: 'Nuevo',
+        status: 'published',
+        landlordId: user?.id || 1,
         imageRemote:
           'https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?auto=format&fit=crop&w=800&q=80',
         amenities: payload.amenities?.length ? payload.amenities : ['Servicios Incluidos'],
         description: payload.description,
       };
       setProperties((prev) => [fallbackProp, ...prev]);
+      setMyProperties((prev) => [fallbackProp, ...prev]);
       showToast(
         '¡Tu publicación ha sido enviada! Un asesor validará la propiedad en menos de 2 horas.',
         'success'
       );
       return fallbackProp;
     },
-    [dbConnected, showToast, user?.id]
+    [dbConnected, openAuthModal, showToast, user]
+  );
+
+  const updateProperty = useCallback(
+    async (id, payload) => {
+      if (dbConnected) {
+        const res = await api.updateProperty(id, payload);
+        const updated = res.property;
+        setMyProperties((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+        setProperties((prev) => {
+          const exists = prev.some((p) => p.id === updated.id);
+          if (updated.status !== 'published') {
+            return prev.filter((p) => p.id !== updated.id);
+          }
+          return exists
+            ? prev.map((p) => (p.id === updated.id ? updated : p))
+            : [updated, ...prev];
+        });
+        showToast('Publicación actualizada correctamente.', 'success');
+        return updated;
+      }
+      setProperties((prev) => prev.map((p) => (p.id === id ? { ...p, ...payload } : p)));
+      setMyProperties((prev) => prev.map((p) => (p.id === id ? { ...p, ...payload } : p)));
+      showToast('Publicación actualizada.', 'success');
+      return { id, ...payload };
+    },
+    [dbConnected, showToast]
+  );
+
+  const deleteProperty = useCallback(
+    async (id) => {
+      if (dbConnected) {
+        await api.deleteProperty(id);
+      }
+      setProperties((prev) => prev.filter((p) => p.id !== id));
+      setMyProperties((prev) => prev.filter((p) => p.id !== id));
+      setFavorites((prev) => prev.filter((p) => p.id !== id));
+      setBookings((prev) => prev.filter((p) => p.id !== id));
+      showToast('Publicación eliminada permanentemente.', 'info');
+    },
+    [dbConnected, showToast]
   );
 
   const updateProfile = useCallback(
     async (payload) => {
       if (dbConnected) {
-        const res = await api.updateProfile({ ...payload, userId: user?.id });
+        const res = await api.updateProfile(payload);
         setUser((prev) => ({ ...prev, ...res.user }));
         showToast('Perfil actualizado en la base de datos', 'success');
         return res.user;
@@ -408,7 +638,7 @@ export function AppProvider({ children }) {
       showToast('Perfil actualizado', 'success');
       return payload;
     },
-    [dbConnected, showToast, user?.id]
+    [dbConnected, showToast]
   );
 
   const subscribeNewsletter = useCallback(
@@ -424,11 +654,25 @@ export function AppProvider({ children }) {
   const sendInquiry = useCallback(
     async (propertyId, message) => {
       if (dbConnected) {
-        await api.sendInquiry(propertyId, message, user?.id);
+        if (!user) {
+          openAuthModal('login', 'Inicia sesión como Buscador para enviar consultas.');
+          throw new Error('Debes iniciar sesión para enviar consultas.');
+        }
+        const res = await api.sendInquiry(propertyId, message);
+        if (Array.isArray(res.inquiries)) setInquiries(res.inquiries);
       }
       showToast('Mensaje enviado al arrendador verificado', 'success');
     },
-    [dbConnected, showToast, user?.id]
+    [dbConnected, openAuthModal, showToast, user]
+  );
+
+  const replyInquiry = useCallback(
+    async (inquiryId, replyMessage) => {
+      const res = await api.replyInquiry(inquiryId, replyMessage);
+      if (Array.isArray(res.inquiries)) setInquiries(res.inquiries);
+      showToast('Respuesta enviada al estudiante', 'success');
+    },
+    [showToast]
   );
 
   const openPropertyModal = useCallback((id) => {
@@ -480,13 +724,21 @@ export function AppProvider({ children }) {
     [scrollToListings]
   );
 
+  const isLandlord = user?.role === 'landlord';
+  const isSeeker = user?.role === 'student';
+
   const value = {
     properties,
+    myProperties,
+    inquiries,
+    landlordBookings,
     campuses,
     categories,
     tips,
     testimonials,
     user,
+    isLandlord,
+    isSeeker,
     dbConnected,
     favorites,
     bookings,
@@ -507,9 +759,16 @@ export function AppProvider({ children }) {
     announcementVisible,
     setAnnouncementVisible,
     activeModal,
+    authMode,
+    setAuthMode,
+    authDefaultRole,
+    authReason,
     profileTab,
     setProfileTab,
+    openAuthModal,
     openProfileTab,
+    openEditPropertyModal,
+    editingProperty,
     activeDrawer,
     selectedPropertyId,
     selectedTipKey,
@@ -520,15 +779,27 @@ export function AppProvider({ children }) {
     closeModal,
     openDrawer,
     closeDrawer,
+    loginWithPassword,
+    verifyTwoFactorLogin,
+    resendTwoFactorCode,
+    registerAccount,
+    logout,
+    setupTotp,
+    enableTwoFactor,
+    disableTwoFactor,
+    changePassword,
     isFavorite,
     toggleFavorite,
     addToBookings,
     removeFromBookings,
     confirmCheckout,
     publishProperty,
+    updateProperty,
+    deleteProperty,
     updateProfile,
     subscribeNewsletter,
     sendInquiry,
+    replyInquiry,
     openPropertyModal,
     openTipModal,
     resetFilters,

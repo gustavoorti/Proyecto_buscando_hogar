@@ -33,6 +33,11 @@ CREATE TABLE IF NOT EXISTS users (
   full_name TEXT NOT NULL,
   initials TEXT NOT NULL,
   email TEXT NOT NULL UNIQUE,
+  password_hash TEXT,
+  two_factor_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+  two_factor_method TEXT NOT NULL DEFAULT 'email_otp' CHECK (two_factor_method IN ('email_otp', 'totp')),
+  totp_secret TEXT,
+  last_login_at TIMESTAMPTZ,
   role TEXT NOT NULL DEFAULT 'student' CHECK (role IN ('student', 'landlord', 'admin')),
   faculty TEXT,
   campus_id BIGINT REFERENCES campuses(id) ON DELETE SET NULL,
@@ -43,6 +48,85 @@ CREATE TABLE IF NOT EXISTS users (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Sesiones seguras y retos de verificación en dos pasos (2FA)
+CREATE TABLE IF NOT EXISTS auth_sessions (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE,
+  user_agent TEXT,
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS two_factor_challenges (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  challenge_token TEXT NOT NULL UNIQUE,
+  method TEXT NOT NULL CHECK (method IN ('email_otp', 'totp')),
+  code_hash TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  expires_at TIMESTAMPTZ NOT NULL,
+  consumed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 3b. Modelo 1: Perfil de Buscador / Estudiante (quien busca un lugar)
+CREATE TABLE IF NOT EXISTS seeker_profiles (
+  user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  campus_id BIGINT REFERENCES campuses(id) ON DELETE SET NULL,
+  faculty TEXT,
+  preferred_type TEXT NOT NULL DEFAULT 'all' CHECK (preferred_type IN ('all', 'departamento', 'habitacion', 'roomie')),
+  max_budget INTEGER CHECK (max_budget IS NULL OR max_budget > 0),
+  move_in_date DATE,
+  bio TEXT,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 3c. Modelo 2: Perfil de Arrendador / Anfitrión (quien ofrece un lugar para rentar)
+CREATE TABLE IF NOT EXISTS landlord_profiles (
+  user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  display_name TEXT,
+  landlord_type TEXT NOT NULL DEFAULT 'particular' CHECK (landlord_type IN ('particular', 'residencia', 'inmobiliaria')),
+  zone TEXT,
+  bio TEXT,
+  response_time TEXT NOT NULL DEFAULT 'Menos de 2 horas',
+  ine_verified BOOLEAN NOT NULL DEFAULT FALSE,
+  curp TEXT,
+  rfc TEXT,
+  id_doc_type TEXT NOT NULL DEFAULT 'INE' CHECK (id_doc_type IN ('INE', 'Pasaporte', 'Cédula Profesional')),
+  id_doc_number TEXT,
+  ownership_proof_type TEXT NOT NULL DEFAULT 'escrituras' CHECK (ownership_proof_type IN ('escrituras', 'predial', 'autorizacion_subarriendo', 'acta_constitutiva')),
+  ownership_doc_ref TEXT,
+  address_reference TEXT,
+  years_hosting INTEGER NOT NULL DEFAULT 1 CHECK (years_hosting >= 0),
+  legal_terms_accepted BOOLEAN NOT NULL DEFAULT FALSE,
+  legal_terms_accepted_at TIMESTAMPTZ,
+  verification_status TEXT NOT NULL DEFAULT 'pending' CHECK (verification_status IN ('pending', 'verified', 'rejected')),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Migraciones idempotentes para bases ya existentes antes de crear vistas
+ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_method TEXT NOT NULL DEFAULT 'email_otp';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ;
+
+ALTER TABLE property_inquiries ADD COLUMN IF NOT EXISTS reply_message TEXT;
+ALTER TABLE property_inquiries ADD COLUMN IF NOT EXISTS replied_at TIMESTAMPTZ;
+
+ALTER TABLE landlord_profiles ADD COLUMN IF NOT EXISTS curp TEXT;
+ALTER TABLE landlord_profiles ADD COLUMN IF NOT EXISTS rfc TEXT;
+ALTER TABLE landlord_profiles ADD COLUMN IF NOT EXISTS id_doc_type TEXT NOT NULL DEFAULT 'INE';
+ALTER TABLE landlord_profiles ADD COLUMN IF NOT EXISTS id_doc_number TEXT;
+ALTER TABLE landlord_profiles ADD COLUMN IF NOT EXISTS ownership_proof_type TEXT NOT NULL DEFAULT 'escrituras';
+ALTER TABLE landlord_profiles ADD COLUMN IF NOT EXISTS ownership_doc_ref TEXT;
+ALTER TABLE landlord_profiles ADD COLUMN IF NOT EXISTS address_reference TEXT;
+ALTER TABLE landlord_profiles ADD COLUMN IF NOT EXISTS years_hosting INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE landlord_profiles ADD COLUMN IF NOT EXISTS legal_terms_accepted BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE landlord_profiles ADD COLUMN IF NOT EXISTS legal_terms_accepted_at TIMESTAMPTZ;
+ALTER TABLE landlord_profiles ADD COLUMN IF NOT EXISTS verification_status TEXT NOT NULL DEFAULT 'pending';
 
 -- 4. Propiedades / Alojamientos
 CREATE TABLE IF NOT EXISTS properties (
@@ -172,8 +256,10 @@ CREATE TABLE IF NOT EXISTS property_inquiries (
   property_id BIGINT NOT NULL REFERENCES properties(id) ON DELETE CASCADE,
   student_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   message TEXT NOT NULL,
+  reply_message TEXT,
   status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'replied', 'closed')),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  replied_at TIMESTAMPTZ
 );
 
 -- 13. Métodos de pago guardados por usuario (tarjeta tokenizada/enmascarada o cuenta SPEI)
@@ -226,6 +312,9 @@ CREATE INDEX IF NOT EXISTS idx_verification_status ON verification_requests(stat
 CREATE INDEX IF NOT EXISTS idx_payment_methods_user_id ON payment_methods(user_id);
 CREATE INDEX IF NOT EXISTS idx_payments_booking_id ON payments(booking_id);
 CREATE INDEX IF NOT EXISTS idx_payments_user_id ON payments(user_id);
+CREATE INDEX IF NOT EXISTS idx_auth_sessions_token_hash ON auth_sessions(token_hash);
+CREATE INDEX IF NOT EXISTS idx_auth_sessions_user_id ON auth_sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_two_factor_token ON two_factor_challenges(challenge_token);
 
 -- Vista unificada del catálogo de propiedades con campus, arrendador y amenidades
 CREATE OR REPLACE VIEW v_properties_catalog AS
@@ -257,10 +346,24 @@ SELECT
   COALESCE(
     ARRAY_AGG(a.name ORDER BY a.name) FILTER (WHERE a.id IS NOT NULL),
     ARRAY[]::TEXT[]
-  ) AS amenities
+  ) AS amenities,
+  lp.display_name AS landlord_display_name,
+  lp.landlord_type,
+  lp.zone AS landlord_zone,
+  lp.bio AS landlord_bio,
+  lp.response_time AS landlord_response_time,
+  lp.ine_verified AS landlord_ine_verified,
+  lp.id_doc_type AS landlord_id_doc_type,
+  lp.ownership_proof_type AS landlord_ownership_proof_type,
+  lp.years_hosting AS landlord_years_hosting,
+  lp.legal_terms_accepted AS landlord_legal_terms_accepted,
+  lp.verification_status AS landlord_verification_status,
+  (lp.curp IS NOT NULL AND lp.curp <> '') AS landlord_has_curp,
+  (lp.rfc IS NOT NULL AND lp.rfc <> '') AS landlord_has_rfc
 FROM properties p
 JOIN campuses c ON c.id = p.campus_id
 JOIN users u ON u.id = p.landlord_id
+LEFT JOIN landlord_profiles lp ON lp.user_id = u.id
 LEFT JOIN property_amenities pa ON pa.property_id = p.id
 LEFT JOIN amenities a ON a.id = pa.amenity_id
-GROUP BY p.id, c.id, u.id;
+GROUP BY p.id, c.id, u.id, lp.user_id;

@@ -2,8 +2,16 @@ import { formatMoney, propertyImage, tagClass } from '../../lib/format.js';
 import { useApp } from '../../context/AppContext.jsx';
 
 export default function PropertyCard({ property }) {
-  const { isFavorite, toggleFavorite, openPropertyModal, addToBookings } = useApp();
+  const {
+    user,
+    isFavorite,
+    toggleFavorite,
+    openPropertyModal,
+    openEditPropertyModal,
+    addToBookings,
+  } = useApp();
   const fav = isFavorite(property.id);
+  const isOwner = Boolean(user && Number(property.landlordId) === Number(user.id));
 
   return (
     <div className="bg-white rounded-3xl overflow-hidden border border-slate-200/80 shadow-sm card-hover-effect flex flex-col justify-between">
@@ -25,6 +33,18 @@ export default function PropertyCard({ property }) {
           >
             {property.tag}
           </span>
+          {isOwner && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                openEditPropertyModal(property);
+              }}
+              className="absolute bottom-3 left-3 bg-slate-900/80 hover:bg-slate-900 text-white text-[10px] font-bold px-2.5 py-1 rounded-full shadow-sm"
+            >
+              ✎ Tu publicación
+            </button>
+          )}
           <button
             type="button"
             onClick={(e) => {
@@ -94,13 +114,23 @@ export default function PropertyCard({ property }) {
           >
             Detalles
           </button>
-          <button
-            type="button"
-            onClick={() => addToBookings(property.id)}
-            className="bg-brand-600 hover:bg-brand-700 text-white font-extrabold px-3.5 py-2 rounded-xl text-xs shadow-sm"
-          >
-            Apartar
-          </button>
+          {isOwner ? (
+            <button
+              type="button"
+              onClick={() => openEditPropertyModal(property)}
+              className="bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold px-3.5 py-2 rounded-xl text-xs shadow-sm"
+            >
+              Editar
+            </button>
+          ) : user?.role === 'landlord' ? null : (
+            <button
+              type="button"
+              onClick={() => addToBookings(property.id)}
+              className="bg-brand-600 hover:bg-brand-700 text-white font-extrabold px-3.5 py-2 rounded-xl text-xs shadow-sm"
+            >
+              Apartar
+            </button>
+          )}
         </div>
       </div>
     </div>

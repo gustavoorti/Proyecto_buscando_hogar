@@ -5,15 +5,21 @@ export default function Header() {
   const {
     favorites,
     bookings,
+    inquiries,
+    myProperties,
     user,
+    isLandlord,
     setQuery,
     resetFilters,
     scrollToListings,
     setCategoryFilter,
     openDrawer,
     openModal,
+    openProfileTab,
+    openAuthModal,
   } = useApp();
   const [search, setSearch] = useState('');
+  const openInquiriesCount = inquiries.filter((i) => i.status === 'open').length;
 
   const runSearch = () => {
     setQuery(search);
@@ -105,77 +111,147 @@ export default function Header() {
         </nav>
 
         <div className="flex items-center gap-2 sm:gap-3">
-          <button
-            type="button"
-            onClick={() => openModal('publish')}
-            className="hidden sm:flex items-center gap-1.5 bg-brand-50 text-brand-700 hover:bg-brand-100 border border-teal-200 px-3 py-2 rounded-xl text-xs font-bold"
-          >
-            + Publicar Espacio
-          </button>
+          {isLandlord ? (
+            <>
+              <button
+                type="button"
+                onClick={() => openModal('publish')}
+                className="hidden sm:flex items-center gap-1.5 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 px-3 py-2 rounded-xl text-xs font-bold"
+              >
+                + Publicar Espacio
+              </button>
+              <button
+                type="button"
+                onClick={() => openProfileTab('publicaciones')}
+                className="hidden md:flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-2 rounded-xl text-xs font-bold"
+              >
+                Mis Espacios ({myProperties.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => openProfileTab('interesados')}
+                className="relative p-2.5 text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 rounded-xl"
+                title="Consultas de interesados"
+              >
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth="2"
+                    d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"
+                  />
+                </svg>
+                <span
+                  className={`absolute -top-1 -right-1 bg-indigo-600 text-white text-[10px] font-extrabold w-5 h-5 rounded-full flex items-center justify-center border-2 border-white transition-transform ${
+                    openInquiriesCount ? 'scale-100' : 'scale-0'
+                  }`}
+                >
+                  {openInquiriesCount}
+                </span>
+              </button>
+            </>
+          ) : (
+            <>
+              {!user && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    openAuthModal(
+                      'register',
+                      'Crea tu cuenta de Arrendador para publicar y rentar espacios.',
+                      'landlord'
+                    )
+                  }
+                  className="hidden sm:flex items-center gap-1.5 bg-brand-50 text-brand-700 hover:bg-brand-100 border border-teal-200 px-3 py-2 rounded-xl text-xs font-bold"
+                >
+                  ¿Ofreces un espacio?
+                </button>
+              )}
 
-          <button
-            type="button"
-            onClick={() => openDrawer('favorites')}
-            className="relative p-2.5 text-slate-600 hover:text-rose-600 hover:bg-rose-50 rounded-xl"
-            title="Favoritos"
-          >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"
-              />
-            </svg>
-            <span
-              className={`absolute -top-1 -right-1 bg-rose-500 text-white text-[10px] font-extrabold w-5 h-5 rounded-full flex items-center justify-center border-2 border-white transition-transform ${
-                favorites.length ? 'scale-100' : 'scale-0'
-              }`}
+              <button
+                type="button"
+                onClick={() => openDrawer('favorites')}
+                className="relative p-2.5 text-slate-600 hover:text-rose-600 hover:bg-rose-50 rounded-xl"
+                title="Favoritos"
+              >
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth="2"
+                    d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"
+                  />
+                </svg>
+                <span
+                  className={`absolute -top-1 -right-1 bg-rose-500 text-white text-[10px] font-extrabold w-5 h-5 rounded-full flex items-center justify-center border-2 border-white transition-transform ${
+                    favorites.length ? 'scale-100' : 'scale-0'
+                  }`}
+                >
+                  {favorites.length}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openDrawer('booking')}
+                className="relative p-2.5 text-slate-600 hover:text-brand-600 hover:bg-brand-50 rounded-xl"
+                title="Apartados"
+              >
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth="2"
+                    d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"
+                  />
+                </svg>
+                <span
+                  className={`absolute -top-1 -right-1 bg-brand-600 text-white text-[10px] font-extrabold w-5 h-5 rounded-full flex items-center justify-center border-2 border-white transition-transform ${
+                    bookings.length ? 'scale-100' : 'scale-0'
+                  }`}
+                >
+                  {bookings.length}
+                </span>
+              </button>
+            </>
+          )}
+
+          {user ? (
+            <button
+              type="button"
+              onClick={() => openModal('profile')}
+              className="flex items-center gap-2 p-1.5 rounded-xl border border-slate-200 hover:bg-slate-50"
             >
-              {favorites.length}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => openDrawer('booking')}
-            className="relative p-2.5 text-slate-600 hover:text-brand-600 hover:bg-brand-50 rounded-xl"
-            title="Apartados"
-          >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"
-              />
-            </svg>
-            <span
-              className={`absolute -top-1 -right-1 bg-brand-600 text-white text-[10px] font-extrabold w-5 h-5 rounded-full flex items-center justify-center border-2 border-white transition-transform ${
-                bookings.length ? 'scale-100' : 'scale-0'
-              }`}
+              <div
+                className={`w-8 h-8 rounded-lg text-white font-bold text-xs flex items-center justify-center ${
+                  isLandlord ? 'bg-indigo-700' : 'bg-slate-800'
+                }`}
+              >
+                {user.initials || 'UH'}
+              </div>
+              <div className="text-left hidden lg:block pr-1">
+                <p className="text-xs font-bold text-slate-800 leading-tight max-w-[130px] truncate">
+                  {user.fullName}
+                </p>
+                <p
+                  className={`text-[10px] font-semibold flex items-center gap-1 ${
+                    isLandlord ? 'text-indigo-600' : 'text-emerald-600'
+                  }`}
+                >
+                  <span>{isLandlord ? 'Anfitrión' : 'Buscador'}</span>
+                  {user.twoFactorEnabled && <span>· 2FA</span>}
+                </p>
+              </div>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => openAuthModal('login')}
+              className="flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white font-bold px-3.5 py-2 rounded-xl text-xs shadow-sm"
             >
-              {bookings.length}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => openModal('profile')}
-            className="flex items-center gap-2 p-1.5 rounded-xl border border-slate-200 hover:bg-slate-50"
-          >
-            <div className="w-8 h-8 rounded-lg bg-slate-800 text-white font-bold text-xs flex items-center justify-center">
-              {user?.initials || 'GO'}
-            </div>
-            <div className="text-left hidden lg:block pr-1">
-              <p className="text-xs font-bold text-slate-800 leading-tight">
-                {user?.fullName || 'Mi Cuenta'}
-              </p>
-              <p className="text-[10px] text-emerald-600 font-semibold">
-                {user?.isVerifiedStudent ? 'Estudiante Verificado' : 'Perfil Activo'}
-              </p>
-            </div>
-          </button>
+              <span>Iniciar Sesión</span>
+            </button>
+          )}
         </div>
       </div>
     </header>

@@ -66,7 +66,20 @@ function IconUser() {
 }
 
 export default function MobileNav() {
-  const { favorites, bookings, resetFilters, scrollToListings, openDrawer, openModal } = useApp();
+  const {
+    user,
+    isLandlord,
+    favorites,
+    bookings,
+    inquiries,
+    resetFilters,
+    scrollToListings,
+    openDrawer,
+    openModal,
+    openProfileTab,
+    openAuthModal,
+  } = useApp();
+  const openInquiries = inquiries.filter((i) => i.status === 'open').length;
 
   return (
     <div className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-lg border-t border-slate-200 px-3 py-2 flex items-center justify-around shadow-lg">
@@ -89,39 +102,67 @@ export default function MobileNav() {
         <IconSearch />
         <span className="text-[10px] font-bold">Buscar</span>
       </button>
+      {isLandlord ? (
+        <>
+          <button
+            type="button"
+            onClick={() => openModal('publish')}
+            className="flex flex-col items-center gap-1 text-indigo-600 hover:text-indigo-700"
+          >
+            <span className="text-lg font-black leading-5">+</span>
+            <span className="text-[10px] font-bold">Publicar</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => openProfileTab('interesados')}
+            className="flex flex-col items-center gap-1 text-slate-600 hover:text-indigo-600 relative"
+          >
+            <IconBag />
+            <span className="text-[10px] font-bold">Interesados</span>
+            {openInquiries > 0 && (
+              <span className="absolute -top-1 right-1 bg-indigo-600 text-white text-[9px] font-bold w-4 h-4 rounded-full flex items-center justify-center">
+                {openInquiries}
+              </span>
+            )}
+          </button>
+        </>
+      ) : (
+        <>
+          <button
+            type="button"
+            onClick={() => openDrawer('favorites')}
+            className="flex flex-col items-center gap-1 text-slate-600 hover:text-rose-600 relative"
+          >
+            <IconHeart />
+            <span className="text-[10px] font-bold">Guardados</span>
+            {favorites.length > 0 && (
+              <span className="absolute -top-1 right-1 bg-rose-500 text-white text-[9px] font-bold w-4 h-4 rounded-full flex items-center justify-center">
+                {favorites.length}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => openDrawer('booking')}
+            className="flex flex-col items-center gap-1 text-slate-600 hover:text-brand-600 relative"
+          >
+            <IconBag />
+            <span className="text-[10px] font-bold">Apartados</span>
+            {bookings.length > 0 && (
+              <span className="absolute -top-1 right-1 bg-brand-600 text-white text-[9px] font-bold w-4 h-4 rounded-full flex items-center justify-center">
+                {bookings.length}
+              </span>
+            )}
+          </button>
+        </>
+      )}
       <button
         type="button"
-        onClick={() => openDrawer('favorites')}
-        className="flex flex-col items-center gap-1 text-slate-600 hover:text-rose-600 relative"
-      >
-        <IconHeart />
-        <span className="text-[10px] font-bold">Guardados</span>
-        {favorites.length > 0 && (
-          <span className="absolute -top-1 right-1 bg-rose-500 text-white text-[9px] font-bold w-4 h-4 rounded-full flex items-center justify-center">
-            {favorites.length}
-          </span>
-        )}
-      </button>
-      <button
-        type="button"
-        onClick={() => openDrawer('booking')}
-        className="flex flex-col items-center gap-1 text-slate-600 hover:text-brand-600 relative"
-      >
-        <IconBag />
-        <span className="text-[10px] font-bold">Apartados</span>
-        {bookings.length > 0 && (
-          <span className="absolute -top-1 right-1 bg-brand-600 text-white text-[9px] font-bold w-4 h-4 rounded-full flex items-center justify-center">
-            {bookings.length}
-          </span>
-        )}
-      </button>
-      <button
-        type="button"
-        onClick={() => openModal('profile')}
+        onClick={() => (user ? openModal('profile') : openAuthModal('login'))}
         className="flex flex-col items-center gap-1 text-slate-600 hover:text-brand-600"
       >
         <IconUser />
-        <span className="text-[10px] font-bold">Perfil</span>
+        <span className="text-[10px] font-bold">{user ? 'Perfil' : 'Entrar'}</span>
       </button>
     </div>
   );

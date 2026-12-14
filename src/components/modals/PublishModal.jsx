@@ -1,18 +1,58 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext.jsx';
 import { PROPERTY_TYPES } from '../../data/categories.js';
 
 export default function PublishModal() {
-  const { activeModal, closeModal, publishProperty, campuses, showToast } = useApp();
+  const {
+    activeModal,
+    editingProperty,
+    closeModal,
+    publishProperty,
+    updateProperty,
+    campuses,
+    showToast,
+  } = useApp();
   const [title, setTitle] = useState('');
   const [type, setType] = useState('habitacion');
   const [price, setPrice] = useState('');
   const [campus, setCampus] = useState('');
   const [distance, setDistance] = useState('');
   const [gender, setGender] = useState('Mixto');
+  const [status, setStatus] = useState('published');
   const [amenitiesText, setAmenitiesText] = useState('WiFi Alta Velocidad, Servicios Incluidos');
   const [description, setDescription] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const isEditing = Boolean(editingProperty);
+
+  useEffect(() => {
+    if (activeModal !== 'publish') return;
+    if (editingProperty) {
+      setTitle(editingProperty.title || '');
+      setType(editingProperty.type || 'habitacion');
+      setPrice(String(editingProperty.price || ''));
+      setCampus(editingProperty.campus || '');
+      setDistance(editingProperty.distance || '');
+      setGender(editingProperty.gender || 'Mixto');
+      setStatus(editingProperty.status || 'published');
+      setAmenitiesText(
+        Array.isArray(editingProperty.amenities) && editingProperty.amenities.length
+          ? editingProperty.amenities.join(', ')
+          : 'WiFi Alta Velocidad, Servicios Incluidos'
+      );
+      setDescription(editingProperty.description || '');
+    } else {
+      setTitle('');
+      setType('habitacion');
+      setPrice('');
+      setCampus('');
+      setDistance('');
+      setGender('Mixto');
+      setStatus('published');
+      setAmenitiesText('WiFi Alta Velocidad, Servicios Incluidos');
+      setDescription('');
+    }
+  }, [activeModal, editingProperty]);
 
   if (activeModal !== 'publish') return null;
 
@@ -20,27 +60,28 @@ export default function PublishModal() {
     e.preventDefault();
     setSubmitting(true);
     try {
-      await publishProperty({
+      const payload = {
         title,
         type,
         price: Number(price),
         campus,
         distance,
         gender,
+        status,
         amenities: amenitiesText
           .split(',')
           .map((s) => s.trim())
           .filter(Boolean),
         description,
-      });
-      setTitle('');
-      setPrice('');
-      setCampus('');
-      setDistance('');
-      setDescription('');
+      };
+      if (isEditing) {
+        await updateProperty(editingProperty.id, payload);
+      } else {
+        await publishProperty(payload);
+      }
       closeModal();
     } catch (err) {
-      showToast(err.message || 'No se pudo publicar la propiedad', 'info');
+      showToast(err.message || 'No se pudo guardar la propiedad', 'info');
     } finally {
       setSubmitting(false);
     }
@@ -52,7 +93,7 @@ export default function PublishModal() {
       <div className="relative bg-white w-full max-w-xl max-h-[90vh] rounded-3xl shadow-2xl overflow-hidden flex flex-col">
         <div className="p-4 sm:p-5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
           <h3 className="font-extrabold text-slate-800 text-lg">
-            Publicar un Espacio Universitario
+            {isEditing ? 'Editar Publicación' : 'Publicar un Espacio Universitario'}
           </h3>
           <button type="button" onClick={closeModal} className="p-1.5 text-slate-400 hover:text-slate-600">
             ✕
@@ -154,6 +195,20 @@ export default function PublishModal() {
               />
             </div>
           </div>
+          {isEditing && (
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">Estado de la publicación</label>
+              <select
+                value={status}
+                onChange={(e) => setStatus(e.target.value)}
+                className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-brand-500"
+              >
+                <option value="published">Publicada (visible en catálogo)</option>
+                <option value="paused">Pausada (oculta temporalmente)</option>
+                <option value="rented">Rentada</option>
+              </select>
+            </div>
+          )}
           <div>
             <label className="block font-bold text-slate-700 mb-1">
               Descripción corta y reglas de casa
@@ -172,7 +227,11 @@ export default function PublishModal() {
             disabled={submitting}
             className="w-full bg-brand-600 hover:bg-brand-700 disabled:bg-slate-400 text-white font-extrabold py-3 rounded-xl shadow-md mt-2"
           >
-            {submitting ? 'Guardando...' : 'Enviar a Verificación y Publicar'}
+            {submitting
+              ? 'Guardando...'
+              : isEditing
+                ? 'Guardar Cambios'
+                : 'Enviar a Verificación y Publicar'}
           </button>
         </form>
       </div>

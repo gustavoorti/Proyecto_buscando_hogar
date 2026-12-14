@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { PGlite } from '@electric-sql/pglite';
+import { hashPassword } from './auth.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -33,6 +34,17 @@ async function ensureSeeded(execFn, queryFn) {
   const schemaSql = await fs.readFile(SCHEMA_PATH, 'utf8');
   await execFn(schemaSql);
 
+  // Migración idempotente para bases PGlite ya inicializadas
+  await execFn(`
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_method TEXT NOT NULL DEFAULT 'email_otp';
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ;
+    ALTER TABLE property_inquiries ADD COLUMN IF NOT EXISTS reply_message TEXT;
+    ALTER TABLE property_inquiries ADD COLUMN IF NOT EXISTS replied_at TIMESTAMPTZ;
+  `);
+
   const { rows } = await queryFn('SELECT COUNT(*)::int AS total FROM campuses');
   if (rows[0]?.total === 0) {
     const seedSql = await fs.readFile(SEED_PATH, 'utf8');
@@ -52,6 +64,65 @@ async function ensureSeeded(execFn, queryFn) {
       `);
     }
   }
+
+  // Asegurar credenciales demo en usuarios semilla sin contraseña configurada
+  const demoUsersRes = await queryFn(
+    `SELECT id, email FROM users
+     WHERE password_hash IS NULL
+       AND email IN ('ga.ortizt233@prueba.com', 'mariana.vega@unihabitat.mx', 'ricardo.salinas@unihabitat.mx')`
+  );
+  for (const row of demoUsersRes.rows) {
+    const demoHash = hashPassword('Password123!');
+    const enable2fa = row.email !== 'ricardo.salinas@unihabitat.mx';
+    await queryFn(
+      `UPDATE users
+       SET password_hash = $1,
+           two_factor_enabled = $2,
+           two_factor_method = 'email_otp'
+       WHERE id = $3`,
+      [demoHash, enable2fa, row.id]
+    );
+  }
+
+  // Asegurar perfiles específicos por modelo (seeker_profiles / landlord_profiles)
+  await execFn(`
+    INSERT INTO seeker_profiles (user_id, campus_id, faculty, preferred_type, max_budget, bio)
+    SELECT u.id, u.campus_id, u.faculty, 'habitacion', 7500,
+           'Estudiante buscando espacio tranquilo, seguro y con internet incluido.'
+    FROM users u
+    WHERE u.role = 'student'
+      AND NOT EXISTS (SELECT 1 FROM seeker_profiles sp WHERE sp.user_id = u.id);
+
+    INSERT INTO landlord_profiles (
+      user_id, display_name, landlord_type, zone, bio, ine_verified,
+      curp, rfc, id_doc_type, id_doc_number, ownership_proof_type, ownership_doc_ref,
+      address_reference, years_hosting, legal_terms_accepted, legal_terms_accepted_at, verification_status
+    )
+    SELECT u.id, u.full_name, 'particular', COALESCE(c.code, 'CDMX'),
+           'Anfitrión verificado con espacios acondicionados para estudiantes.', u.is_verified_landlord,
+           'VEGM850412MDFRRL09', 'VEGM850412AB1', 'INE', 'ID-4892', 'escrituras', 'ESC-2021-4410',
+           'Alcaldía Coyoacán, cerca de Ciudad Universitaria', 4, TRUE, NOW(), 'verified'
+    FROM users u
+    LEFT JOIN campuses c ON c.id = u.campus_id
+    WHERE u.role = 'landlord'
+      AND NOT EXISTS (SELECT 1 FROM landlord_profiles lp WHERE lp.user_id = u.id);
+
+    UPDATE landlord_profiles
+    SET curp = COALESCE(curp, 'VEGM850412MDFRRL09'),
+        rfc = COALESCE(rfc, 'VEGM850412AB1'),
+        id_doc_type = COALESCE(id_doc_type, 'INE'),
+        id_doc_number = COALESCE(id_doc_number, 'ID-4892'),
+        ownership_proof_type = COALESCE(ownership_proof_type, 'escrituras'),
+        ownership_doc_ref = COALESCE(ownership_doc_ref, 'ESC-2021-4410'),
+        address_reference = COALESCE(address_reference, 'Zona universitaria verificada'),
+        years_hosting = COALESCE(years_hosting, 3),
+        legal_terms_accepted = TRUE,
+        legal_terms_accepted_at = COALESCE(legal_terms_accepted_at, NOW()),
+        verification_status = 'verified'
+    WHERE user_id IN (
+      SELECT id FROM users WHERE email IN ('mariana.vega@unihabitat.mx', 'ricardo.salinas@unihabitat.mx')
+    );
+  `);
 }
 
 async function createAdapter() {

@@ -3,6 +3,7 @@ import Header from '../components/layout/Header.jsx';
 import Footer from '../components/layout/Footer.jsx';
 import MobileNav from '../components/layout/MobileNav.jsx';
 import HeroSearch from '../components/home/HeroSearch.jsx';
+import LandlordPanel from '../components/home/LandlordPanel.jsx';
 import CategoryGrid from '../components/home/CategoryGrid.jsx';
 import TrustBanner from '../components/home/TrustBanner.jsx';
 import ValueProps from '../components/home/ValueProps.jsx';
@@ -12,6 +13,7 @@ import PropertyGrid from '../components/listings/PropertyGrid.jsx';
 import PropertyModal from '../components/modals/PropertyModal.jsx';
 import PublishModal from '../components/modals/PublishModal.jsx';
 import ProfileModal from '../components/modals/ProfileModal.jsx';
+import AuthModal from '../components/modals/AuthModal.jsx';
 import TipModal from '../components/modals/TipModal.jsx';
 import FavoritesDrawer from '../components/drawers/FavoritesDrawer.jsx';
 import BookingDrawer from '../components/drawers/BookingDrawer.jsx';
@@ -23,6 +25,7 @@ export default function HomePage() {
       <AnnouncementBar />
       <Header />
       <HeroSearch />
+      <LandlordPanel />
       <CategoryGrid />
       <PropertyGrid />
       <TrustBanner />
@@ -37,6 +40,7 @@ export default function HomePage() {
       <PropertyModal />
       <PublishModal />
       <ProfileModal />
+      <AuthModal />
       <TipModal />
       <Toast />
     </div>
